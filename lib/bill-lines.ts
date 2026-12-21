@@ -228,6 +228,13 @@ export interface MappedBill {
 
 /** Cac dong AI doc duoc -> cac dong chi phi. Web va bot dung chung. */
 export function mapLineItems(lineItems: any[], rates: Record<string, number>): MappedBill {
+  const plan = prepareBill(lineItems, rates);
+  const items = lineItems.map(plan.mapItem);
+  return { items, paidTotal: plan.paidTotal, ratioOutOfRange: plan.ratioOutOfRange, missingRate: plan.missingRate };
+}
+
+// Phan bo tren ca bill, web chuyen tung dong ngay truoc khi luu nhu truoc day.
+export function prepareBill(lineItems: any[], rates: Record<string, number>) {
   let ratioOutOfRange = false;
   let missingRate = false;
   let paid = 0;
@@ -270,7 +277,7 @@ export function mapLineItems(lineItems: any[], rates: Record<string, number>): M
     }
   }
 
-  const items = lineItems.map((item: any, j: number): BillLine => {
+  function mapItem(item: any, j: number): BillLine {
     let ngayChi = sanitizeDateStr(item?.NgayChi);
     const ngayNhanHangRaw = sanitizeDateStr(item?.NgayNhanHang);
     // YC3: Fallback — if ngayChi empty but ngayNhanHang exists, copy it
@@ -351,7 +358,7 @@ export function mapLineItems(lineItems: any[], rates: Record<string, number>): M
       soTienGoc: storedSoTienGoc, soTienGocRaw, loaiTien, soLuongHang: soLuongHangRaw, donGia: donGiaVal,
       ngayNhanHang: ngayNhanHangRaw, nguoiChi, phanLoai, maChiPhi,
     };
-  });
+  }
 
-  return { items, paidTotal: paid, ratioOutOfRange, missingRate };
+  return { mapItem, paidTotal: paid, ratioOutOfRange, get missingRate() { return missingRate; } };
 }

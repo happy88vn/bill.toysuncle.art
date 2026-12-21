@@ -39,13 +39,13 @@ export function reconcile(input: {
   }
 
   const date = lines.items.find(i => i.ngayChi)?.ngayChi || '';
-  const day = date ? dayNumber(date) : null;
-  if (day === null) reasons.push('không đọc được ngày');
-  else {
-    const age = dayNumber(today)! - day;
-    if (age < 0) reasons.push('ngày ở tương lai');
-    if (age > 60) reasons.push('ngày quá 60 ngày');
-  }
+  const days = [...lines.items.map(i => i.ngayChi), second.Ngay].map(v => dayNumber(String(v ?? '').trim()));
+  const valid = days.filter((day): day is number => day !== null);
+  if (!date || valid.length !== days.length) reasons.push('không đọc được ngày');
+  if (new Set(valid).size > 1) reasons.push('ngày giữa các dòng hoặc hai lần đọc không khớp');
+  const now = dayNumber(today)!;
+  if (valid.some(day => day > now)) reasons.push('ngày ở tương lai');
+  if (valid.some(day => now - day > 60)) reasons.push('ngày quá 60 ngày');
   return { reasons, amount, date, seller: String(second.NoiBan || '').trim() };
 }
 

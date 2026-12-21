@@ -6,7 +6,7 @@ import { downloadDriveImage } from '@/lib/drive-files';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { XMLParser } from 'fast-xml-parser';
-import { SYSTEM_PROMPT, mapLineItems, parseAiJson } from '@/lib/bill-lines';
+import { SYSTEM_PROMPT, prepareBill, parseAiJson } from '@/lib/bill-lines';
 
 // OpenRouter (OpenAI-compatible). Model doc bill mac dinh: Gemini Pro
 // (OCR goc tot nhat cho anh chup hoa don + da ngon ngu + chi phi thap).
@@ -193,7 +193,7 @@ export async function POST(request: NextRequest) {
             // Process each line item and create separate DB records
             const savedItemsForThisImage: any[] = [];
 
-            const mapped = mapLineItems(lineItems, rates);
+            const mapped = prepareBill(lineItems, rates);
 
             for (let j = 0; j < lineItems.length; j++) {
               const item = lineItems[j];
@@ -202,7 +202,7 @@ export async function POST(request: NextRequest) {
                 ngayChi, phanBo, chungTuChi: chungTuMuaHangVal, dienGiai, vnd: tongBillVnd, usd: usdVal, rmb: rmbVal,
                 soTienGoc: storedSoTienGoc, soTienGocRaw, loaiTien, soLuongHang: soLuongHangRaw, donGia: donGiaVal,
                 ngayNhanHang: ngayNhanHangRaw, nguoiChi, phanLoai, maChiPhi,
-              } = mapped.items[j];
+              } = mapped.mapItem(item, j);
 
               if (i === 0 && j === 0) {
                 firstChungTuMuaHang = chungTuMuaHangVal;

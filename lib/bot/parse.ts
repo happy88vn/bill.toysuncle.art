@@ -40,6 +40,7 @@ export function parseMoney(input: string): Money {
       if (!dong && value < 1000) { bare = true; continue; }
     }
     value = Math.round(value);
+    if (/[-−–—]\s*$/.test(text.slice(0, m.index))) return { kind: 'ambiguous', why: 'số tiền âm' };
     if (value > 0 && value < 1e11) amounts.push(value);
   }
   if (amounts.length > 1) return { kind: 'ambiguous', why: 'có hai số tiền' };

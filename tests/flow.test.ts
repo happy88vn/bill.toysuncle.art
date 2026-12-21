@@ -56,7 +56,7 @@ test('tien to hkd: ghi thang, tao tab HKD kem cot T, ngay va so ghi RAW', async 
   assert.equal(grid[1][2], 'Không có');
   assert.equal(grid[1][4], 'keo dán');
   assert.strictEqual(grid[1][5], 50000);
-  assert.ok(w.calls.some(c => /hkd-sheet\/values\/DuLieuChiPhiTongQuat:append RAW$/.test(c)));
+  assert.ok(w.calls.some(c => /hkd-sheet\/values\/DuLieuChiPhiTongQuat!A:S:append RAW$/.test(c)));
   assert.ok(w.said('zgr-hkd').includes('[HKD] #3 Tuyền, 05/12, keo dán, 50.000đ'));
   assert.ok(!w.calls.some(c => c.includes('openrouter')), 'chu khong dung AI');
 });
@@ -213,7 +213,7 @@ test('(6) S1a het cho thi chen truoc Tong cong, dat lai cong thuc SUM va doc lai
   assert.equal(g[18][1], 'Tổng cộng');
   assert.equal(g[18][2], '=SUM(C11:C18)');
   assert.equal(g[21][2], 'NGƯỜI ĐẠI DIỆN');
-  assert.ok(w.calls.some(c => /hkd-sheet\/values:batchUpdate RAW$/.test(c)));
+  assert.ok(w.calls.some(c => /hkd-sheet:batchUpdate $/.test(c)));
 });
 
 test('(6) cong thuc SUM khong dat duoc thi bao chu, khong ghi dong thu hai', async () => {

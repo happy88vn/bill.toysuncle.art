@@ -6,12 +6,11 @@ import { findS1aLayout, planS1aRow, sumFormula } from './s1a';
 
 const S1A = 'S1a';
 const ID_COL = 17;     // cot R (19 cot)
+const EXPENSE_RANGE = `${SHEET_TAB}!A:S`;
 const S1A_ID_COL = 25; // cot Z
 
 const sheetOf = (d: Deps, book: string) => (book === 'TU' ? d.tuSheetId : d.hkdSheetId);
 const isMine = (cell: unknown, id: number) => new RegExp(`^BOT${id}(-\\d+)?$`).test(String(cell ?? '').trim());
-/** Chan cong thuc chen vao khi ghi USER_ENTERED. */
-const safe = (v: string) => (/^[=+@]|^-(?!\d)/.test(v) ? `'${v}` : v);
 
 async function gidOf(d: Deps, sheetId: string, title: string): Promise<number> {
   const tab = (await sheetTabs(d, sheetId)).find(t => t.title === title);
@@ -42,22 +41,7 @@ async function ensureHkdTab(d: Deps): Promise<void> {
   }
 }
 
-/** HKD ghi RAW (ngay giu dang chu), so phai la so that. ThinkUp ghi USER_ENTERED nhu web. */
-async function appendRows(d: Deps, book: string, rows: any[][]): Promise<void> {
-  if (book === 'TU') {
-    await appendValues(d, d.tuSheetId, SHEET_TAB, rows.map(r => r.map((v, i) => (
-      i === 2 ? (v ? `'${String(v).replace(/^'/, '')}` : '') : typeof v === 'string' && i !== 15 ? safe(v) : v
-    ))), 'USER_ENTERED');
-    return;
-  }
-  await ensureHkdTab(d);
-  await appendValues(d, d.hkdSheetId, SHEET_TAB, rows.map(r => r.map((v, i) => {
-    if (i === 2) return String(v).replace(/^'/, '');
-    return [5, 6, 8, 9].includes(i) && /^-?\d+(\.\d+)?$/.test(String(v)) ? Number(v) : v;
-  })), 'RAW');
-}
-
-export const billItems = (e: Entry): any[] => (e.raw ? JSON.parse(e.raw).items : []);
+export const billItems = (e: Entry): any[] => (e.raw ? JSON.parse(e.raw).items ?? [] : []);
 
 function expenseRows(e: Entry): string[][] {
   const items = billItems(e);
@@ -94,56 +78,56 @@ export async function writeExpense(d: Deps, e: Entry, retry: boolean): Promise<v
   const book = e.book!;
   if (book === 'HKD') await ensureHkdTab(d);
   if (retry && (await findRows(d, book, e.id)).length) return;
-  await appendRows(d, book, expenseRows(e));
+  // RAW cho ca hai so: giu ngay dd/mm/yyyy va ma chung tu, truyen so that.
+  const rows = expenseRows(e).map(r => r.map((v, i) => {
+    if (i === 2) return v.replace(/^'/, '');
+    return [5, 6, 8, 9].includes(i) && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v;
+  }));
+  await appendValues(d, sheetOf(d, book), EXPENSE_RANGE, rows, 'RAW');
 }
 
 const s1aGridOf = (d: Deps) => getValues(d, d.hkdSheetId, `${S1A}!A1:Z`);
 
-/** Dat lai cong thuc Tong cong roi doc lai de kiem. */
-async function resetSum(d: Deps): Promise<void> {
-  const { totalRow } = findS1aLayout(await s1aGridOf(d));
+function cells(sheetId: number, row: number, columnIndex: number, ...values: (string | number | { formulaValue: string })[]) {
+  return { updateCells: {
+    start: { sheetId, rowIndex: row - 1, columnIndex },
+    fields: 'userEnteredValue',
+    rows: [{ values: values.map(v => ({
+      userEnteredValue: typeof v === 'number' ? { numberValue: v } : typeof v === 'string' ? { stringValue: v } : v,
+    })) }],
+  } };
+}
+
+/** Ghi thay doi va SUM trong cung mot batch nguyen tu, sau do doc lai. */
+async function commitRevenue(d: Deps, gid: number, totalRow: number, requests: unknown[]) {
   const formula = sumFormula(totalRow);
-  await putValues(d, d.hkdSheetId, `${S1A}!C${totalRow}`, [[formula]], 'USER_ENTERED');
+  await batchUpdate(d, d.hkdSheetId, [...requests, cells(gid, totalRow, 2, { formulaValue: formula })]);
   const back = (await getValues(d, d.hkdSheetId, `${S1A}!C${totalRow}`, 'FORMULA'))[0]?.[0];
   if (String(back).replace(/\s/g, '') !== formula) {
     throw new Error(`Tab S1a: công thức Tổng cộng ở C${totalRow} không đặt được, hãy kiểm tay`);
   }
 }
 
-async function withS1aLock<T>(d: Deps, run: () => Promise<T>): Promise<T> {
-  for (let i = 0; !(await d.store.lock('s1a', new Date(d.now().getTime() - 180000))); i++) {
-    if (i === 5) throw new Error('Tab S1a đang có lượt ghi khác');
-    await new Promise(r => setTimeout(r, 1000));
-  }
-  try { return await run(); } finally { await d.store.unlock('s1a'); }
-}
-
 /** Ghi doanh thu vao S1a. Tra ve bang sau khi ghi de tinh doanh thu nam. */
 export async function writeRevenue(d: Deps, e: Entry, retry: boolean): Promise<any[][]> {
-  return withS1aLock(d, async () => {
-    const tab = (await sheetTabs(d, d.hkdSheetId)).find(t => t.title === S1A);
-    if (!tab) throw new Error('Tab S1a lệch mẫu: không thấy tab S1a');
-    const grid = await s1aGridOf(d);
-    findS1aLayout(grid); // lech mau thi dung truoc khi dong vao bat cu o nao
-    const columns = tab.gridProperties?.columnCount ?? 26;
-    if (columns < 26) {
-      await batchUpdate(d, d.hkdSheetId, [{ appendDimension: { sheetId: tab.sheetId, dimension: 'COLUMNS', length: 26 - columns } }]);
-    }
-    if (!(retry && grid.some(r => isMine(r[S1A_ID_COL], e.id)))) {
-      const plan = planS1aRow(grid);
-      if (plan.insert) {
-        await batchUpdate(d, d.hkdSheetId, [{
-          insertDimension: { range: { sheetId: tab.sheetId, dimension: 'ROWS', startIndex: plan.row - 1, endIndex: plan.row }, inheritFromBefore: true },
-        }]);
-      }
-      await setCells(d, d.hkdSheetId, [
-        { range: `${S1A}!A${plan.row}:C${plan.row}`, values: [[e.date, e.content, e.amount]] },
-        { range: `${S1A}!Z${plan.row}`, values: [[`BOT${e.id}`]] },
-      ]);
-    }
-    await resetSum(d);
-    return s1aGridOf(d);
-  });
+  const tab = (await sheetTabs(d, d.hkdSheetId)).find(t => t.title === S1A);
+  if (!tab) throw new Error('Tab S1a lệch mẫu: không thấy tab S1a');
+  const { sheetId } = tab;
+  const columns = tab.gridProperties?.columnCount ?? 26;
+  const grid = await getValues(d, d.hkdSheetId, columns < 26 ? 'S1a!A1:C' : 'S1a!A1:Z');
+  const requests: unknown[] = [];
+  if (columns < 26) requests.push({ appendDimension: { sheetId, dimension: 'COLUMNS', length: 26 - columns } });
+  if (retry && grid.some(r => isMine(r[S1A_ID_COL], e.id))) {
+    await commitRevenue(d, sheetId, findS1aLayout(grid).totalRow, requests);
+  } else {
+    const { row, insert, totalRow } = planS1aRow(grid);
+    if (insert) requests.push({
+      insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: row - 1, endIndex: row }, inheritFromBefore: true },
+    });
+    requests.push(cells(sheetId, row, 0, e.date!, e.content, e.amount!), cells(sheetId, row, S1A_ID_COL, `BOT${e.id}`));
+    await commitRevenue(d, sheetId, totalRow, requests);
+  }
+  return s1aGridOf(d);
 }
 
 /** Sua so tien: chi ghi o tien va o trang thai cua dung dong. */
@@ -153,8 +137,8 @@ export async function editAmount(d: Deps, e: Entry, amount: number): Promise<'ok
   if (rows.length > 1) return 'multi';
   const { row, values } = rows[0];
   if (e.book === 'THU') {
-    await setCells(d, d.hkdSheetId, [{ range: `${S1A}!C${row}`, values: [[amount]] }]);
-    await withS1aLock(d, () => resetSum(d));
+    const gid = await gidOf(d, d.hkdSheetId, S1A);
+    await commitRevenue(d, gid, findS1aLayout(await s1aGridOf(d)).totalRow, [cells(gid, row, 2, amount)]);
     return 'ok';
   }
   const data = [{ range: `${SHEET_TAB}!F${row}`, values: [[amount]] as any[][] }];
@@ -176,23 +160,41 @@ export async function deleteRows(d: Deps, e: Entry): Promise<number> {
   const rows = await findRows(d, e.book!, e.id);
   if (e.book !== 'THU') await deleteExpenseRows(d, e.book!, rows);
   else if (rows.length) {
-    await setCells(d, d.hkdSheetId, rows.flatMap(r => [
-      { range: `${S1A}!A${r.row}:C${r.row}`, values: [['', '', '']] },
-      { range: `${S1A}!Z${r.row}`, values: [['']] },
+    const gid = await gidOf(d, d.hkdSheetId, S1A);
+    await commitRevenue(d, gid, findS1aLayout(await s1aGridOf(d)).totalRow, rows.flatMap(r => [
+      cells(gid, r.row, 0, '', '', ''), cells(gid, r.row, S1A_ID_COL, ''),
     ]));
-    await withS1aLock(d, () => resetSum(d));
   }
   return rows.length;
 }
 
-/** Chuyen chi phi sang so kia: chep dong dang co tren Sheet (giu cho chu da sua) roi xoa o so cu. */
+/** Hai file khong the batch chung. Giu ban khoi phuc tren muc goc den khi xac nhan so dich. */
 export async function moveRows(d: Deps, e: Entry, dest: string): Promise<boolean> {
   const source = await findRows(d, e.book!, e.id);
   if (dest === 'HKD') await ensureHkdTab(d);
-  if (!(await findRows(d, dest, e.id)).length) {
-    if (!source.length) return false;
-    await appendRows(d, dest, source.map(r => Array.from({ length: 19 }, (_, i) => r.values[i] ?? '')));
-  }
+  const existing = await findRows(d, dest, e.id);
+  const { movingRows = [], ...original } = JSON.parse(e.raw || '{}');
+  const rows: any[][] = source.length ? source.map(r => r.values) : movingRows;
+  if (!rows.length && !existing.length) return false;
+  if (source.length) await d.store.update(e.id, {
+    status: 'MOVING', raw: JSON.stringify({ ...original, movingRows: rows }),
+  });
   await deleteExpenseRows(d, e.book!, source);
+  const missing = rows.filter(r => !existing.some(o => o.values[ID_COL] === r[ID_COL]));
+  if (missing.length) await appendValues(d, sheetOf(d, dest), EXPENSE_RANGE, missing, 'RAW');
+  await d.store.update(e.id, { book: dest, status: 'WRITTEN', raw: Object.keys(original).length ? JSON.stringify(original) : null });
   return true;
+}
+
+export async function appendNote(d: Deps, e: Entry, text: string): Promise<boolean> {
+  const rows = await findRows(d, e.book!, e.id);
+  const thu = e.book === 'THU';
+  const suffix = `(${text})`;
+  const data = rows.flatMap(({ row, values }) => {
+    const old = String(values[thu ? 1 : 4] ?? '');
+    if (old.endsWith(suffix)) return []; // da ghi nhung mat phan hoi
+    return [{ range: `${thu ? 'S1a!B' : SHEET_TAB + '!E'}${row}`, values: [[old ? `${old} ${suffix}` : suffix]] }];
+  });
+  if (data.length) await setCells(d, sheetOf(d, e.book!), data);
+  return rows.length > 0;
 }

@@ -1,19 +1,31 @@
 // Nhan ban tin Zalo -> ghi BotEntry -> xu ly. Moi nac chay lai duoc.
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { mapLineItems } from '../bill-lines';
 import { reconcile } from './check';
 import { Deps, downloadPhoto, driveImage, readLines, readTotal, sendMessage, uploadImage } from './external';
-import { billItems, deleteRows, editAmount, moveRows, writeExpense, writeRevenue } from './ledger';
+import { appendNote, billItems, deleteRows, editAmount, moveRows, writeExpense, writeRevenue } from './ledger';
 import { Book, dayNumber, formatVnd, parseCommand, parseMoney, parseText, reportLine, stripPrefix, vnToday } from './parse';
 import { yearRevenue } from './s1a';
 import type { Entry, NewEntry } from './store';
 
 const STALE_MS = 3 * 60 * 1000;
 const DEFAULT_GROUP_TU = 'zgr-3361dfde128cfbd2a29d';
-const OPEN = ['NEW', 'ASK', 'WRITING'];
+const PENDING = ['NEW', 'PROMPTED', 'ASK', 'WAITING'];
+const OPEN = [...PENDING, 'WRITING'];
 const BILL = ['IMAGE', 'SPEND'];
 const DEAD = ['VOID', 'DUP', 'ERROR', 'GUEST'];
 const HELP = 'Mình chưa hiểu. Gửi ảnh bill, hoặc gõ khoản chi kèm số tiền (vd: keo dán 50k). Sửa: sửa 17 60k, xoá 17, chuyển 17.';
+
+// Khoa ca luc tim dong va cap nhat DB. Han 3 phut dai hon maxDuration 60s.
+async function serial<T>(d: Deps, run: () => Promise<T>, key = 'ledger'): Promise<T> {
+  const token = randomUUID();
+  for (let i = 0; !(await d.store.lock(key, token, new Date(d.now().getTime() - STALE_MS))); i++) {
+    if (i === 30) throw new Error('Sổ đang bận');
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  try { return await run(); }
+  finally { await d.store.unlock(key, token); }
+}
 
 /** Tin bao khong duoc lam hong viec ghi so. */
 async function tell(d: Deps, chatId: string, text: string): Promise<boolean> {
@@ -28,7 +40,7 @@ async function userOf(d: Deps, id: string): Promise<{ name: string; ok: boolean 
 
 /** Cac muc cua nguoi nay dang cho chon so. */
 async function waiting(d: Deps, senderId: string, beforeId: number): Promise<Entry[]> {
-  const list = await d.store.list({ senderId, status: ['NEW', 'ASK'] });
+  const list = await d.store.list({ senderId, status: PENDING });
   return list.filter(e => BILL.includes(e.kind) && !e.book && e.id < beforeId);
 }
 
@@ -42,8 +54,9 @@ async function recentImage(d: Deps, senderId: string, at: Date, beforeId = Infin
 async function classify(d: Deps, senderId: string, text: string): Promise<Partial<NewEntry> & { kind: string }> {
   const cmd = parseCommand(text);
   if (cmd && cmd.cmd !== 'book') return { kind: 'CMD' };
-  if (cmd && (await waiting(d, senderId, Infinity)).length) return { kind: 'CMD' };
-  if (await recentImage(d, senderId, d.now())) return { kind: 'NOTE' };
+  if (cmd) return { kind: (await waiting(d, senderId, Infinity)).length ? 'CMD' : 'MSG' };
+  const image = await recentImage(d, senderId, d.now());
+  if (image) return { kind: 'NOTE', raw: String(image.id) };
   const today = vnToday(d.now());
   const p = parseText(text, today);
   if (p.money.kind !== 'ok') return { kind: 'MSG' };
@@ -109,18 +122,17 @@ export async function receive(payload: any, d: Deps): Promise<(() => Promise<voi
 
   return async () => {
     if (refusedThu) await tell(d, chatId, 'Chỉ chủ ghi được doanh thu, mục này sẽ hỏi lại sổ.');
-    if (BILL.includes(entry.kind) && !entry.book) await ask(d, entry);
     await processEntry(d, entry.id);
     await sweep(d);
   };
 }
 
-async function ask(d: Deps, e: Entry): Promise<void> {
-  const before = (await waiting(d, e.senderId, e.id)).length;
+async function ask(d: Deps, e: Entry): Promise<boolean> {
+  const before = await waiting(d, e.senderId, e.id);
   const what = e.kind === 'IMAGE' ? 'Đã nhận ảnh' : `${e.content || 'khoản chi'} ${formatVnd(e.amount!)}`;
   const options = `1 = chi HKD, 2 = chi ThinkUp${e.senderId === d.ownerId ? ', 3 = doanh thu HKD (S1a)' : ''}`;
-  await tell(d, e.chatId, before
-    ? `#${e.id} ${what}. Trả lời một lần cho cả ${before + 1} mục đang chờ.`
+  return tell(d, e.chatId, before.some(o => ['PROMPTED', 'WAITING'].includes(o.status))
+    ? `#${e.id} ${what}. Trả lời một lần cho cả ${before.length + 1} mục đang chờ.`
     : `#${e.id} ${what}. Ghi sổ nào? ${options}`);
 }
 
@@ -128,14 +140,17 @@ async function ask(d: Deps, e: Entry): Promise<void> {
 export async function sweep(d: Deps): Promise<void> {
   const cutoff = d.now().getTime() - STALE_MS;
   const stuck = (await d.store.list({ status: OPEN }))
-    .filter(e => (e.status !== 'ASK' || e.book) && e.updatedAt.getTime() <= cutoff)
+    .filter(e => (e.status !== 'WAITING' || e.book) && e.updatedAt.getTime() <= cutoff)
     .slice(0, 3); // moi luot chi co 60 giay
   for (const e of stuck) await processEntry(d, e.id);
 }
 
 async function giveUp(d: Deps, e: Entry, why: string): Promise<void> {
   await d.store.update(e.id, { status: 'ERROR', lockedAt: null });
-  const text = `#${e.id} của ${e.senderName}: thử 3 lần vẫn lỗi (${why}). Kiểm trên Sheet có mã BOT${e.id} chưa rồi ghi tay.`;
+  const cmd = e.kind === 'CMD' && parseCommand(e.content);
+  const text = cmd && cmd.cmd === 'move'
+    ? `Lệnh chuyển #${cmd.id} lỗi 3 lần (${why}). Kiểm BOT${cmd.id} ở hai sổ. Nếu đang chuyển dở, gửi lại: chuyển ${cmd.id}.`
+    : `#${e.id} của ${e.senderName}: thử 3 lần vẫn lỗi (${why}). Kiểm trên Sheet có mã BOT${e.id} chưa rồi ghi tay.`;
   await tell(d, e.chatId, text);
   if (e.senderId !== d.ownerId) await tell(d, d.ownerId, text);
 }
@@ -161,24 +176,39 @@ export async function processEntry(d: Deps, id: number): Promise<void> {
   }
   // Cau tra loi chon so co the den dung luc muc nay dang doc anh.
   const after = await d.store.get(id);
-  if (after?.status === 'ASK' && after.book) await processEntry(d, id);
+  if (after?.book && ['ASK', 'WAITING'].includes(after.status)) await processEntry(d, id);
 }
 
 async function advance(d: Deps, e: Entry): Promise<void> {
   if (!BILL.includes(e.kind)) {
-    if (e.kind === 'CMD') await command(d, e);
-    else if (e.kind === 'NOTE') await attach(d, e);
-    else await tell(d, e.chatId, HELP);
-    await d.store.update(e.id, { status: 'DONE' });
+    const ready: number[] = [];
+    await serial(d, async () => {
+      if (e.kind === 'CMD') await command(d, e, ready);
+      else if (e.kind === 'NOTE') await attach(d, e, ready);
+      else await tell(d, e.chatId, HELP);
+      await d.store.update(e.id, { status: 'DONE' });
+    });
+    // Khong giu khoa khi xu ly tiep muc khac.
+    for (const id of ready) await processEntry(d, id);
     return;
   }
-  if (e.status === 'NEW') {
-    if (e.kind === 'IMAGE' && !(await readImage(d, e))) return;
-    await d.store.update(e.id, { status: 'ASK' });
+  // PROMPTED = da hoi, chua doc xong. WAITING = da hoi va doc xong.
+  // ASK cu hoac gui that bai: van doc anh ngay, sweep se hoi lai.
+  let asked = e.status === 'PROMPTED' || e.status === 'WAITING';
+  if (!e.book && !asked && await ask(d, e)) {
+    asked = true;
+    await d.store.update(e.id, { status: e.status === 'NEW' ? 'PROMPTED' : 'WAITING' });
   }
-  const now = (await d.store.get(e.id))!;
-  if (!now.book || !['ASK', 'WRITING'].includes(now.status)) return;
-  await write(d, now);
+  if (e.status === 'NEW' || e.status === 'PROMPTED') {
+    if (e.kind === 'IMAGE' && !(await readImage(d, e))) return;
+    await d.store.update(e.id, { status: asked ? 'WAITING' : 'ASK' });
+  }
+  if (!e.book) return; // processEntry kiem lai sau khi nha khoa muc
+  const written = await serial(d, async () => {
+    const now = (await d.store.get(e.id))!;
+    if (now.book && ['ASK', 'WAITING', 'WRITING'].includes(now.status)) return write(d, now);
+  });
+  if (written) await report(d, written.entry, written.grid);
 }
 
 /** Tai, luu va doc anh. false = muc da dung (trung hoac khong luu duoc anh). */
@@ -190,10 +220,12 @@ async function readImage(d: Deps, e: Entry): Promise<boolean> {
     try {
       image = await downloadPhoto(d, e.photoUrl!);
       const sha = createHash('sha256').update(image.bytes).digest('hex');
-      await d.store.update(e.id, { imageSha: sha }); // ghi ngay de anh gui doi cung luc thay nhau
-      const same = (await d.store.list({ imageSha: sha })).find(o => o.id < e.id && !DEAD.includes(o.status));
+      const same = await serial(d, async () => {
+        const other = (await d.store.list({ imageSha: sha })).find(o => o.id !== e.id && !DEAD.includes(o.status));
+        await d.store.update(e.id, { imageSha: sha, ...(other ? { status: 'DUP' } : {}) });
+        return other;
+      }, 'image-sha'); // khong cho luot ghi Sheet cham chan viec luu anh
       if (same) {
-        await d.store.update(e.id, { status: 'DUP' });
         await tell(d, e.chatId, `Ảnh này đã có ở #${same.id}, không ghi thêm.`);
         return false;
       }
@@ -230,7 +262,7 @@ async function suspectDuplicate(d: Deps, e: Entry): Promise<Entry | undefined> {
   });
 }
 
-async function write(d: Deps, e: Entry): Promise<void> {
+async function write(d: Deps, e: Entry) {
   const retry = e.status === 'WRITING';
   let reason = e.reason;
   if (!retry) {
@@ -248,18 +280,14 @@ async function write(d: Deps, e: Entry): Promise<void> {
   if (entry.book === 'THU') grid = await writeRevenue(d, entry, retry);
   else await writeExpense(d, entry, retry);
   await d.store.update(e.id, { status: 'WRITTEN' });
-  await report(d, entry);
-  if (grid) {
-    const total = yearRevenue(grid, entry.date!.slice(-4));
-    if (total >= d.revenueAlert) await tell(d, d.ownerId, `Doanh thu HKD năm ${entry.date!.slice(-4)} đã ${formatVnd(total)} (mốc nhắc ${formatVnd(d.revenueAlert)}).`);
-  }
+  return { entry, grid };
 }
 
 const groupOf = async (d: Deps, book: string) => (book === 'TU'
   ? (await d.store.getConfig('bot.group.TU')) || DEFAULT_GROUP_TU
   : d.store.getConfig('bot.group.HKD'));
 
-async function report(d: Deps, e: Entry): Promise<void> {
+async function report(d: Deps, e: Entry, grid: any[][] | null): Promise<void> {
   const what = e.seller || e.content || billItems(e)[0]?.dienGiai || '';
   const line = reportLine(e.book as Book, e.id, e.senderName, e.date || '', what, e.amount!);
   let note = '';
@@ -270,17 +298,28 @@ async function report(d: Deps, e: Entry): Promise<void> {
   const group = await groupOf(d, e.book!);
   if (group && !(await tell(d, group, e.reason ? `${line} (cần xem lại)` : line))) note += '\n(Chưa báo được vào nhóm.)';
   await tell(d, e.chatId, `Đã ghi ${line}${note}`);
+  if (grid) {
+    const year = e.date!.slice(-4);
+    const total = yearRevenue(grid, year);
+    if (total >= d.revenueAlert) await tell(d, d.ownerId, `Doanh thu HKD năm ${year} đã ${formatVnd(total)} (mốc nhắc ${formatVnd(d.revenueAlert)}).`);
+  }
 }
 
 /** Chu gui sau anh: giai thich cho anh, so tien (neu co) chi de doi chieu. */
-async function attach(d: Deps, note: Entry): Promise<void> {
-  const image = await recentImage(d, note.senderId, note.createdAt, note.id);
-  if (!image) { await tell(d, note.chatId, HELP); return; }
+async function attach(d: Deps, note: Entry, ready: number[]): Promise<void> {
+  const image = note.raw ? await d.store.get(Number(note.raw)) : await recentImage(d, note.senderId, note.createdAt, note.id);
+  if (!image || image.senderId !== note.senderId || DEAD.includes(image.status)) { await tell(d, note.chatId, HELP); return; }
+  if (image.status === 'MOVING') throw new Error(`#${image.id} đang chuyển sổ`);
   const { book, rest } = stripPrefix(note.content);
   const money = parseMoney(rest);
   const differs = money.kind === 'ok' && image.amount !== null && Math.abs(money.amount - image.amount) > 1000;
   if (image.status === 'WRITING' || image.status === 'WRITTEN') {
-    await tell(d, note.chatId, `#${image.id} đã ghi rồi nên chữ này không thêm vào Sheet${differs ? `. Số bạn ghi khác bill: nếu cần thì sửa ${image.id} <số>` : ''}.`);
+    if (!(await appendNote(d, image, rest))) {
+      if (image.status === 'WRITING') throw new Error(`Ảnh #${image.id} chưa ghi xong`);
+      await tell(d, note.chatId, `Không thấy dòng BOT${image.id} trên Sheet, không thêm chữ.`);
+      return;
+    }
+    await tell(d, note.chatId, `Đã bổ sung mô tả #${image.id}${differs ? `. Số bạn ghi khác bill: nếu cần thì sửa ${image.id} <số>` : ''}.`);
     return;
   }
   const allowed = book === 'THU' && note.senderId !== d.ownerId ? null : book;
@@ -290,10 +329,10 @@ async function attach(d: Deps, note: Entry): Promise<void> {
     ...(differs ? { reason: [image.reason, 'số tiền trong chữ kèm không khớp bill'].filter(Boolean).join('; ') } : {}),
   });
   await tell(d, note.chatId, `Đã gắn chữ vào ảnh #${image.id}, không tạo khoản mới.`);
-  if (image.status === 'ASK' && (image.book || allowed)) await processEntry(d, image.id);
+  if (['ASK', 'WAITING'].includes(image.status) && (image.book || allowed)) ready.push(image.id);
 }
 
-async function command(d: Deps, e: Entry): Promise<void> {
+async function command(d: Deps, e: Entry, ready: number[]): Promise<void> {
   const cmd = parseCommand(e.content)!;
   const owner = e.senderId === d.ownerId;
   const reply = (text: string) => tell(d, e.chatId, text);
@@ -301,8 +340,8 @@ async function command(d: Deps, e: Entry): Promise<void> {
   if (cmd.cmd === 'book') {
     if (cmd.book === 'THU' && !owner) { await reply('Chỉ chủ ghi được doanh thu. Trả lời 1 hoặc 2.'); return; }
     for (const pending of await waiting(d, e.senderId, e.id)) {
-      await d.store.update(pending.id, { book: cmd.book });
-      if ((await d.store.get(pending.id))!.status === 'ASK') await processEntry(d, pending.id);
+      const selected = await d.store.update(pending.id, { book: cmd.book });
+      if (['ASK', 'WAITING'].includes(selected.status)) ready.push(pending.id);
     }
     return;
   }
@@ -330,7 +369,11 @@ async function command(d: Deps, e: Entry): Promise<void> {
     return;
   }
   // WRITING/ERROR: co the da len Sheet -> thao tac tren Sheet.
-  const onSheet = !!target.book && ['WRITING', 'WRITTEN', 'ERROR'].includes(target.status);
+  if (target.status === 'MOVING' && cmd.cmd !== 'move') {
+    await reply(`#${cmd.id} đang chuyển sổ, thử lại sau.`);
+    return;
+  }
+  const onSheet = !!target.book && ['WRITING', 'WRITTEN', 'MOVING', 'ERROR'].includes(target.status);
 
   if (cmd.cmd === 'edit') {
     if (!cmd.amount) { await reply(`Ghi rõ số tiền, ví dụ: sửa ${cmd.id} 60k`); return; }
@@ -359,11 +402,11 @@ async function command(d: Deps, e: Entry): Promise<void> {
   await d.store.update(e.id, { book: dest });
   const label = dest === 'TU' ? 'ThinkUp' : 'HKD';
   if (target.book !== dest) {
-    if (onSheet && !(await moveRows(d, target, dest))) {
+    if (!onSheet) await d.store.update(target.id, { book: dest });
+    else if (!(await moveRows(d, target, dest))) {
       await reply(`Không thấy dòng BOT${cmd.id} trên Sheet (có thể đã xoá), không chuyển.`);
       return;
     }
-    await d.store.update(target.id, { book: dest });
     const group = await groupOf(d, dest);
     if (onSheet && group) await tell(d, group, `${reportLine(dest as Book, target.id, target.senderName, target.date || '', target.seller || target.content, target.amount!)} (chuyển sang)`);
   }

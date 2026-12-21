@@ -12,7 +12,7 @@ const CHI = 'DuLieuChiPhiTongQuat';
 export function memoryStore(now: () => Date): Store & { entries: Entry[]; config: Map<string, string> } {
   const entries: Entry[] = [];
   const config = new Map<string, string>();
-  const locks = new Set<string>();
+  const locks = new Map<string, { token: string; at: Date }>();
   return {
     entries, config,
     async create(data) {
@@ -45,17 +45,28 @@ export function memoryStore(now: () => Date): Store & { entries: Entry[]; config
     },
     async getConfig(k) { return config.get(k) ?? null; },
     async setConfig(k, v) { config.set(k, v); },
-    async lock(k) { if (locks.has(k)) return false; locks.add(k); return true; },
-    async unlock(k) { locks.delete(k); },
+    async lock(k, token, staleBefore) {
+      const held = locks.get(k);
+      if (held && held.at > staleBefore) return false;
+      locks.set(k, { token, at: now() });
+      return true;
+    },
+    async unlock(k, token) { if (locks.get(k)?.token === token) locks.delete(k); },
   };
 }
 
 type Tab = { gid: number; columns: number; grid: any[][] };
 
 /** USER_ENTERED: bo dau ' (giu chu), chuoi so thanh so. RAW: giu nguyen. */
-const enter = (v: any, mode: string) => {
+const enter = (v: any, mode: string, locale: string) => {
   if (mode !== 'USER_ENTERED' || typeof v !== 'string') return v;
   if (v.startsWith("'")) return v.slice(1);
+  const date = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (date) {
+    const [m, d] = locale === 'en_US' ? [+date[1], +date[2]] : [+date[2], +date[1]];
+    const t = new Date(Date.UTC(+date[3], m - 1, d));
+    if (t.getUTCMonth() === m - 1 && t.getUTCDate() === d) return t.getTime() / 86400000 + 25569;
+  }
   return /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v;
 };
 const lastRow = (g: any[][]) => {
@@ -68,6 +79,7 @@ const col = (s: string) => s.charCodeAt(0) - 65;
 export function world() {
   let clock = new Date('2026-12-21T03:00:00Z');
   const now = () => new Date(clock);
+  const locales: Record<string, string> = { [TU_ID]: 'en_US', [HKD_ID]: 'en_US' };
   const sheets: Record<string, Record<string, Tab>> = {
     [TU_ID]: { [CHI]: { gid: 1, columns: 26, grid: [[...SHEET_HEADER], ['cũ', 'cũ']] } },
     [HKD_ID]: { S1a: { gid: 1997659756, columns: 26, grid: s1aGrid() } },
@@ -77,7 +89,7 @@ export function world() {
   const calls: string[] = [];
   const ai = {
     lines: [{ NgayChi: '20/12/2026', DienGiai: 'Ổ cắm WIFI', SoTienGoc: '295000', TongThanhToan: '257200', SoLuongHang: '1', LoaiTien: 'VND' }] as any[],
-    second: { TongThanhToan: '257200', LoaiTien: 'VND', NoiBan: 'Shopee' } as any,
+    second: { TongThanhToan: '257200', LoaiTien: 'VND', NoiBan: 'Shopee', Ngay: '20/12/2026' } as any,
     models: [] as string[],
   };
   const fail = { sheets: false, formula: false, drive: false };
@@ -89,13 +101,13 @@ export function world() {
     const r1 = m[4] ? Number(m[4]) : !m[3] && m[2] ? r0 + 1 : tab.grid.length;
     return { c0: col(m[1]), c1: m[3] ? col(m[3]) : col(m[1]), r0, r1 };
   }
-  function write(tab: Tab, a1: string, values: any[][], mode: string) {
+  function write(tab: Tab, a1: string, values: any[][], mode: string, locale: string) {
     const { c0, r0 } = range(tab, a1);
     values.forEach((row, i) => row.forEach((v, j) => {
       if (c0 + j >= tab.columns) throw new Error('exceeds grid limits');
       if (fail.formula && String(v).startsWith('=')) return;
       while (tab.grid.length <= r0 + i) tab.grid.push([]);
-      tab.grid[r0 + i][c0 + j] = enter(v, mode);
+      tab.grid[r0 + i][c0 + j] = enter(v, mode, locale);
     }));
   }
   const json = (body: any, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -139,6 +151,13 @@ export function world() {
       }
       if (path === `${id}:batchUpdate`) {
         for (const r of body.requests) {
+          if (r.updateCells) {
+            const { start, rows } = r.updateCells;
+            const tab = Object.values(book).find(x => x.gid === start.sheetId)!;
+            const values = rows.map((row: any) => row.values.map(({ userEnteredValue: v }: any) =>
+              v.numberValue ?? v.stringValue ?? v.formulaValue));
+            write(tab, String.fromCharCode(65 + start.columnIndex) + (start.rowIndex + 1), values, 'RAW', locales[id]);
+          }
           if (r.addSheet) book[r.addSheet.properties.title] = { gid: 77, columns: 26, grid: [] };
           const dim = r.insertDimension || r.deleteDimension;
           if (dim) {
@@ -154,7 +173,7 @@ export function world() {
       if (path === `${id}/values:batchUpdate`) {
         for (const d of body.data) {
           const [name, a1] = d.range.split('!');
-          write(book[name], a1, d.values, mode);
+          write(book[name], a1, d.values, mode, locales[id]);
         }
         return json({});
       }
@@ -163,9 +182,17 @@ export function world() {
       const [name, a1 = ''] = rest.replace(/:append$/, '').split('!');
       const tab = book[name];
       if (!tab) return json({ error: { message: `Unable to parse range: ${rest}` } }, 400);
-      if (append) { write(tab, `A${lastRow(tab.grid) + 1}`, body.values, mode); return json({}); }
-      if (method === 'PUT') { write(tab, a1, body.values, mode); return json({}); }
       const { c0, c1, r0, r1 } = range(tab, a1);
+      if (append) {
+        // Tim bang trong vung yeu cau, ke ca khi vung chi chua tieu de.
+        const occupied = (i: number) => tab.grid[i]?.slice(c0, c1 + 1).some(v => v != null && v !== '');
+        let row = r0;
+        for (let i = r0; i < r1; i++) if (occupied(i)) row = i + 1;
+        if (row > r0) while (occupied(row)) row++;
+        write(tab, String.fromCharCode(65 + c0) + (row + 1), body.values, mode, locales[id]);
+        return json({});
+      }
+      if (method === 'PUT') { write(tab, a1, body.values, mode, locales[id]); return json({}); }
       const values = tab.grid.slice(r0, r1).map(row => Array.from({ length: c1 - c0 + 1 }, (_, j) => (row || [])[c0 + j] ?? ''));
       return json({ values: values.slice(0, lastRow(values)) });
     }
@@ -181,7 +208,7 @@ export function world() {
     rates: async () => ({ rates: { VND: 1, CNY: 3500 }, source: 'vietcombank' }),
   };
   return {
-    deps, store, sheets, sent, uploads, calls, ai, fail,
+    deps, store, sheets, sent, uploads, calls, ai, fail, locales,
     later: (minutes: number) => { clock = new Date(clock.getTime() + minutes * 60000); },
     chi: (id: string) => sheets[id][CHI]?.grid ?? [],
     s1a: () => sheets[HKD_ID].S1a.grid,
