@@ -130,3 +130,32 @@ model AppConfig {
   value     String
   updatedAt DateTime @updatedAt
 }
+
+// Hop thu den cua bot Zalo ghi so (xem lib/bot/store.ts). So chinh la Google Sheet.
+model BotEntry {
+  id          Int       @id @default(autoincrement())
+  zaloMsgId   String    @unique
+  chatId      String
+  senderId    String
+  senderName  String
+  kind        String
+  book        String?
+  status      String
+  content     String    @default("")
+  date        String?
+  amount      Int?
+  photoUrl    String?
+  imageSha    String?
+  driveFileId String?
+  seller      String?
+  reason      String?
+  raw         String?
+  attempts    Int       @default(0)
+  lockedAt    DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([senderId, status])
+  @@index([status])
+  @@index([imageSha])
+}

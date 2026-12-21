@@ -22,9 +22,10 @@ export const config = {
      * - /login
      * - /api/auth (NextAuth routes)
      * - /api/signup
+     * - /api/zalo/webhook, /api/zalo/cron (tu kiem ma bi mat)
      * - /_next (Next.js static)
      * - /favicon.svg, /logo.png, /og-image.png (public assets)
      */
-    '/((?!login|api/auth|api/signup|_next|favicon\\.svg|logo\\.png|og-image\\.png).*)',
+    '/((?!login|api/auth|api/signup|api/zalo/webhook|api/zalo/cron|_next|favicon\\.svg|logo\\.png|og-image\\.png).*)',
   ],
 };
