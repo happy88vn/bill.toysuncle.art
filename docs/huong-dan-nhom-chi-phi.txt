@@ -1,0 +1,29 @@
+GHI CHI PHÍ BẰNG BOT ĐƠN TOYS UNCLE
+
+MỌI THỨ ĐỀU NHẮN RIÊNG CHO BOT. Nhóm chi phí chỉ để bot báo đã ghi xong.
+
+LẦN ĐẦU (làm 1 lần)
+Mở khung chat riêng với Bot Đơn Toys Uncle, nhắn tên của mình. Ví dụ: Tuyền. Chờ bot báo đã được duyệt.
+
+1. CÓ BILL (bill giấy, ảnh đơn hàng, ảnh chuyển khoản UNC)
+- Gửi ảnh cho bot.
+- Ảnh chuyển khoản hay bill không rõ mua gì: gõ thêm một câu giải thích ngay dưới ảnh hoặc gửi liền sau ảnh. Ví dụ: tiền nhựa in đợt 2
+- Bot hỏi ghi sổ nào: trả lời 1 (HKD) hoặc 2 (ThinkUp).
+- Nhiều ảnh cùng một sổ thì gửi một lượt. Khác sổ thì gửi từng đợt.
+
+2. KHÔNG CÓ BILL (mua lẻ, trả tiền mặt)
+- Gõ cho bot: keo dán 50k
+- Mua hôm khác thì thêm ngày: 20/12 keo dán 50k
+- Bot hỏi sổ: trả lời 1 hoặc 2. Muốn khỏi bị hỏi thì gõ sổ ở đầu: hkd keo dán 50k, hoặc tup keo dán 50k
+
+3. BOT BÁO ĐÃ GHI
+Bot trả lời một dòng có số, ví dụ: #17, 257.200đ, và báo vào nhóm chi phí của sổ đó. Chưa thấy dòng này là chưa ghi. Chờ vài phút vẫn không thấy thì nhắn trong nhóm.
+
+4. SAI THÌ SỬA (nhắn bot)
+sửa 17 60k
+xoá 17
+chuyển 17  (đổi sang sổ kia)
+
+LƯU Ý
+- Một bill chỉ ghi vào một sổ.
+- Mua món lớn thì xin hoá đơn đứng đúng tên bên mua: HKD Toys Uncle VN hoặc công ty ThinkUp.
