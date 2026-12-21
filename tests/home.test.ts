@@ -75,3 +75,14 @@ test('Claude chay khong cong cu; ket qua loi thi bao loi', () => {
   assert.throws(() => resultText('{"type":"result","subtype":"success","is_error":true,"result":"Credit"}'), /Credit/);
   assert.throws(() => resultText(''), /không trả về/);
 });
+
+test('tin bao ghi so co tung dong hang va link dung dong tren Sheet, ca tin nhom', async () => {
+  const w = world();
+  w.store.config.set('bot.group.HKD', 'nhom-hkd');
+  await send(w, OWNER, { photo: PHOTO, caption: 'hkd' });
+  const reply = w.sent.find(m => m.text.startsWith('Đã ghi'))!.text;
+  assert.match(reply, /• Ổ cắm WIFI: 257\.200đ/);
+  const link = /https:\/\/docs\.google\.com\/spreadsheets\/d\/hkd-sheet\/edit#gid=\d+&range=A2:S2/;
+  assert.match(reply, link);
+  assert.match(w.said('nhom-hkd')[0], link);
+});

@@ -27,6 +27,21 @@ export async function findRows(d: Deps, book: string, id: number): Promise<{ row
     .filter(r => isMine(r.values[thu ? S1A_ID_COL : ID_COL], id));
 }
 
+/** Link mo dung cac dong cua muc #id. Khong tim duoc thi tra link ca file (khong lam hong tin bao). */
+export async function rowLink(d: Deps, book: string, id: number): Promise<string> {
+  const base = `https://docs.google.com/spreadsheets/d/${sheetOf(d, book)}/edit`;
+  try {
+    const thu = book === 'THU';
+    const gid = await gidOf(d, sheetOf(d, book), thu ? S1A : SHEET_TAB);
+    const rows = (await findRows(d, book, id)).map(r => r.row);
+    if (!rows.length) return `${base}#gid=${gid}`;
+    return `${base}#gid=${gid}&range=A${Math.min(...rows)}:${thu ? 'C' : 'S'}${Math.max(...rows)}`;
+  } catch (e: any) {
+    console.error('rowLink:', e?.message);
+    return base;
+  }
+}
+
 /** Tab chi phi HKD: chua co thi tao kem tieu de + cot T. Khong bao gio dung tieu de tab ThinkUp. */
 async function ensureHkdTab(d: Deps): Promise<void> {
   const tabs = await sheetTabs(d, d.hkdSheetId);

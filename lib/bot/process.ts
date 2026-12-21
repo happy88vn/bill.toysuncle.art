@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'crypto';
 import { mapLineItems } from '../bill-lines';
 import { reconcile } from './check';
 import { Deps, downloadPhoto, driveImage, sendMessage, uploadImage } from './external';
-import { appendNote, billItems, deleteRows, editAmount, moveRows, writeExpense, writeRevenue } from './ledger';
+import { appendNote, billItems, deleteRows, editAmount, moveRows, rowLink, writeExpense, writeRevenue } from './ledger';
 import { Book, dayNumber, formatVnd, parseCommand, parseMoney, parseText, reportLine, stripPrefix, vnToday } from './parse';
 import { yearRevenue } from './s1a';
 import type { Entry, NewEntry } from './store';
@@ -306,6 +306,18 @@ const groupOf = async (d: Deps, book: string) => (book === 'TU'
   ? (await d.store.getConfig('bot.group.TU')) || DEFAULT_GROUP_TU
   : d.store.getConfig('bot.group.HKD'));
 
+/** Tung dong hang de doi chieu ngay tren tin nhan. */
+function itemLines(e: Entry): string {
+  const items = billItems(e);
+  if (!items.length) return '';
+  const shown = items.slice(0, 10).map(item => {
+    const qty = Number(item.soLuongHang) > 1 ? ` x${item.soLuongHang}` : '';
+    const vnd = items.length === 1 ? e.amount! : Number(item.vnd);
+    return `\n• ${String(item.dienGiai || 'không rõ tên').slice(0, 60)}${qty}: ${formatVnd(vnd)}`;
+  }).join('');
+  return items.length > 10 ? `${shown}\n• còn ${items.length - 10} dòng nữa trên Sheet` : shown;
+}
+
 async function report(d: Deps, e: Entry, grid: any[][] | null): Promise<void> {
   const what = e.seller || e.content || billItems(e)[0]?.dienGiai || '';
   const line = reportLine(e.book as Book, e.id, e.senderName, e.date || '', what, e.amount!);
@@ -314,9 +326,10 @@ async function report(d: Deps, e: Entry, grid: any[][] | null): Promise<void> {
     note = `\nCần xem lại: ${e.reason}`;
     if (e.reason.includes('ngoại tệ')) note += `\nGửi số VND thực trả: sửa ${e.id} <số>${billItems(e).length > 1 ? ' (bill nhiều dòng thì sửa trên Sheet)' : ''}`;
   }
+  const link = await rowLink(d, e.book!, e.id);
   const group = await groupOf(d, e.book!);
-  if (group && !(await tell(d, group, e.reason ? `${line} (cần xem lại)` : line))) note += '\n(Chưa báo được vào nhóm.)';
-  await tell(d, e.chatId, `Đã ghi ${line}${note}`);
+  if (group && !(await tell(d, group, `${line}${e.reason ? ' (cần xem lại)' : ''}\n${link}`))) note += '\n(Chưa báo được vào nhóm.)';
+  await tell(d, e.chatId, `Đã ghi ${line}${itemLines(e)}${note}\nKiểm dòng: ${link}`);
   if (grid) {
     const year = e.date!.slice(-4);
     const total = yearRevenue(grid, year);
@@ -402,7 +415,7 @@ async function command(d: Deps, e: Entry, ready: number[]): Promise<void> {
     else if (result === 'missing') await reply(`Không thấy dòng BOT${cmd.id} trên Sheet (có thể đã xoá).`);
     else {
       await d.store.update(target.id, { amount: cmd.amount, ...(onSheet ? {} : { reason: null }) });
-      await reply(`Đã sửa #${cmd.id}: ${formatVnd(cmd.amount)}`);
+      await reply(`Đã sửa #${cmd.id}: ${formatVnd(cmd.amount)}${onSheet ? `\n${await rowLink(d, target.book!, target.id)}` : ''}`);
     }
     return;
   }
@@ -429,5 +442,5 @@ async function command(d: Deps, e: Entry, ready: number[]): Promise<void> {
     const group = await groupOf(d, dest);
     if (onSheet && group) await tell(d, group, `${reportLine(dest as Book, target.id, target.senderName, target.date || '', target.seller || target.content, target.amount!)} (chuyển sang)`);
   }
-  await reply(`Đã chuyển #${cmd.id} sang ${label}.`);
+  await reply(`Đã chuyển #${cmd.id} sang ${label}.${onSheet ? `\n${await rowLink(d, dest, target.id)}` : ''}`);
 }

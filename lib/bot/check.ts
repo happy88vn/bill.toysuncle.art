@@ -1,5 +1,5 @@
 // Chot tien cua bill bang code. Truot chot nao thi co ly do -> "Can xem lai".
-import type { MappedBill } from '../bill-lines';
+import { MappedBill, shopeeDate } from '../bill-lines';
 import { dayNumber, parseMoney } from './parse';
 
 /** Ket qua lan doc thu hai (doc lap, chi lay tong va thong tin bill). */
@@ -39,7 +39,10 @@ export function reconcile(input: {
   }
 
   const date = lines.items.find(i => i.ngayChi)?.ngayChi || '';
-  const days = [...lines.items.map(i => i.ngayChi), second.Ngay].map(v => dayNumber(String(v ?? '').trim()));
+  // Don Shopee khong in ngay: lan doc 2 de trong thi theo ngay da chot o cac dong.
+  const hasCode = [second.SoHoaDon, ...lines.items.map(i => i.chungTuChi)].some(c => shopeeDate(c));
+  const secondDay = String(second.Ngay ?? '').trim() || (hasCode ? date : '');
+  const days = [...lines.items.map(i => i.ngayChi), secondDay].map(v => dayNumber(String(v ?? '').trim()));
   const valid = days.filter((day): day is number => day !== null);
   if (!date || valid.length !== days.length) reasons.push('không đọc được ngày');
   if (new Set(valid).size > 1) reasons.push('ngày giữa các dòng hoặc hai lần đọc không khớp');

@@ -44,7 +44,7 @@ BẮT BUỘC: Kết quả đầu ra phải là một JSON **Array** (mảng). M�
 
 Mỗi object trong mảng phải có chính xác các key sau:
 
-"NgayChi": Ngày mua hàng/giao dịch (DD/MM/YYYY). Nếu HOÀN TOÀN KHÔNG TÌM THẤY ngày, trả về "". TUYỆT ĐỐI KHÔNG bịa ngày.
+"NgayChi": Ngày mua hàng/giao dịch (DD/MM/YYYY). Nếu HOÀN TOÀN KHÔNG TÌM THẤY ngày, trả về "". TUYỆT ĐỐI KHÔNG bịa ngày, KHÔNG suy ngày từ mã đơn hàng.
 
 "PhanBo": Nếu NgayChi có giá trị → TMM/YYYY (ví dụ T04/2026). Nếu NgayChi rỗng → "".
 
@@ -178,6 +178,15 @@ function sanitizeDateStr(val: any): string | null {
   return null;
 }
 
+// Ma don Shopee mo dau bang ngay dat YYMMDD (vd 261221FT3EF6JD = 21/12/2026).
+export function shopeeDate(code: unknown): string | null {
+  const m = String(code ?? '').trim().match(/^(\d{2})(\d{2})(\d{2})(?=[A-Z0-9]*[A-Z])[A-Z0-9]{8}$/);
+  if (!m) return null;
+  const [, yy, mm, dd] = m;
+  const date = new Date(Date.UTC(2000 + Number(yy), Number(mm) - 1, Number(dd)));
+  return date.getUTCMonth() === Number(mm) - 1 && date.getUTCDate() === Number(dd) ? `${dd}/${mm}/20${yy}` : null;
+}
+
 // ===== HELPER: Sanitize nullable string =====
 function sanitizeNullableStr(val: any): string | null {
   if (val === null || val === undefined) return null;
@@ -299,6 +308,8 @@ export function prepareBill(lineItems: any[], rates: Record<string, number>) {
     if (!ngayChi && ngayNhanHangRaw) {
       ngayChi = ngayNhanHangRaw;
     }
+    // Khong in ngay nao thi lay tu ma don Shopee (code lam, AI khong doan).
+    if (!ngayChi) ngayChi = shopeeDate(item?.ChungTuMuaHang);
     let phanBo = sanitizeNullableStr(item?.PhanBo);
     if (ngayChi && !phanBo) {
       const parts = ngayChi.split('/');

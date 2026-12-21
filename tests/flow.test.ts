@@ -41,7 +41,7 @@ test('anh -> hoi so ngay -> tra 2 -> ghi ThinkUp, khong mo quyen Drive, bao nhom
   assert.deepEqual(w.chi(TU_ID)[1].slice(0, 2), ['cũ', 'cũ']);
   assert.ok(!w.calls.some(c => c.includes('permissions')));
   assert.deepEqual(w.ai.models.sort(), ['cheap', 'model']);
-  assert.ok(w.said(TUP_GROUP).includes('[ThinkUp] #3 Tuyền, 20/12, Shopee, 257.200đ'));
+  assert.ok(w.said(TUP_GROUP).some(t => t.startsWith('[ThinkUp] #3 Tuyền, 20/12, Shopee, 257.200đ\nhttps://docs.google.com/spreadsheets/d/')));
 });
 
 test('tien to hkd: ghi thang, tao tab HKD kem cot T, ngay va so ghi RAW', async () => {
@@ -57,7 +57,7 @@ test('tien to hkd: ghi thang, tao tab HKD kem cot T, ngay va so ghi RAW', async 
   assert.equal(grid[1][4], 'keo dán');
   assert.strictEqual(grid[1][5], 50000);
   assert.ok(w.calls.some(c => /hkd-sheet\/values\/DuLieuChiPhiTongQuat!A:S:append RAW$/.test(c)));
-  assert.ok(w.said('zgr-hkd').includes('[HKD] #3 Tuyền, 05/12, keo dán, 50.000đ'));
+  assert.ok(w.said('zgr-hkd').some(t => t.startsWith('[HKD] #3 Tuyền, 05/12, keo dán, 50.000đ\nhttps://docs.google.com/spreadsheets/d/')));
   assert.ok(!w.calls.some(c => c.includes('openrouter')), 'chu khong dung AI');
 });
 

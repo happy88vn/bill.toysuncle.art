@@ -38,3 +38,29 @@ test('cuu object JSON bi chen loi giai thich', () => {
 test('mang bi cat cut van bao loi, khong nhat bua mot phan', () => {
   assert.throws(() => parseAiJson('[{"SoTienGoc":"1"},{"SoTienGoc":"2"', 'length'));
 });
+
+const shopee = (ngay: string, code = '261221FT3EF6JD') => mapLineItems(
+  [{ NgayChi: ngay, ChungTuMuaHang: code, SoTienGoc: '100000', TongThanhToan: '100000', LoaiTien: 'VND' }], { VND: 1 });
+const check = (lines: ReturnType<typeof shopee>, second: object) =>
+  reconcile({ lines, second: { TongThanhToan: '100000', ...second }, caption: '', today: '25/12/2026', rateSource: 'vietcombank' });
+
+test('don Shopee khong in ngay: code lay tu ma don, khong bi can xem lai', () => {
+  const lines = shopee('');
+  assert.equal(lines.items[0].ngayChi, '21/12/2026');
+  assert.equal(lines.items[0].phanBo, 'T12/2026');
+  assert.deepEqual(check(lines, { Ngay: '', SoHoaDon: '261221FT3EF6JD' }).reasons, []);
+  assert.deepEqual(check(lines, { Ngay: '' }).reasons, []);
+});
+
+test('bill co in ngay thi lay ngay in, khong lay theo ma don', () => {
+  const lines = shopee('23/12/2026');
+  assert.equal(lines.items[0].ngayChi, '23/12/2026');
+  assert.deepEqual(check(lines, { Ngay: '23/12/2026' }).reasons, []);
+  assert.deepEqual(check(lines, { Ngay: '' }).reasons, []);
+});
+
+test('ma khong phai don Shopee thi khong bia ngay', () => {
+  for (const code of ['12345678901234', '991399FT3EF6JD', 'FT26355123456', '']) {
+    assert.equal(shopee('', code).items[0].ngayChi, null, code);
+  }
+});

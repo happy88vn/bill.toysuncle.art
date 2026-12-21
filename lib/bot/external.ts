@@ -143,7 +143,7 @@ export async function readLines(d: Deps, image: Picture, note: string): Promise<
 
 export const CHECK_PROMPT = `Đọc ảnh hoá đơn/biên lai/chuyển khoản. Chỉ trả về MỘT object JSON thô:
 {"TongThanhToan": "số tiền thực trả cuối cùng của cả hoá đơn (VND ghi số nguyên, không dấu chấm)", "LoaiTien": "mã ISO 3 chữ", "NoiBan": "tên cửa hàng/người nhận", "Ngay": "DD/MM/YYYY", "SoHoaDon": ""}
-Không thấy thì để "". TUYỆT ĐỐI KHÔNG bịa.`;
+Không thấy thì để "". TUYỆT ĐỐI KHÔNG bịa, KHÔNG suy ngày từ mã đơn hàng.`;
 
 export async function readTotal(d: Deps, image: Picture): Promise<SecondRead> {
   return asTotal(await askAi(d, d.aiCheckModel, CHECK_PROMPT, 'Trả về object JSON.', image));
