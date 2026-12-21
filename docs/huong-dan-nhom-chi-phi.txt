@@ -1,29 +1,32 @@
-GHI CHI PHÍ BẰNG BOT ĐƠN TOYS UNCLE
+HƯỚNG DẪN GHI CHI PHÍ BẰNG BOT ĐƠN TOYS UNCLE
 
-MỌI THỨ ĐỀU NHẮN RIÊNG CHO BOT. Nhóm chi phí chỉ để bot báo đã ghi xong.
+Gửi bill và khoản chi trong khung chat RIÊNG với bot. Nhóm này để bot báo đã ghi xong, gửi bill vào nhóm thì bot không ghi.
 
 LẦN ĐẦU (làm 1 lần)
-Mở khung chat riêng với Bot Đơn Toys Uncle, nhắn tên của mình. Ví dụ: Tuyền. Chờ bot báo đã được duyệt.
+Mở chat riêng với Bot Đơn Toys Uncle, nhắn tên của mình (vd: Tuyền). Chờ bot báo đã được duyệt rồi mới gửi bill.
 
-1. CÓ BILL (bill giấy, ảnh đơn hàng, ảnh chuyển khoản UNC)
-- Gửi ảnh cho bot.
-- Ảnh chuyển khoản hay bill không rõ mua gì: gõ thêm một câu giải thích ngay dưới ảnh hoặc gửi liền sau ảnh. Ví dụ: tiền nhựa in đợt 2
-- Bot hỏi ghi sổ nào: trả lời 1 (HKD) hoặc 2 (ThinkUp).
-- Nhiều ảnh cùng một sổ thì gửi một lượt. Khác sổ thì gửi từng đợt.
+1) CÓ BILL (bill giấy, ảnh đơn hàng, ảnh chuyển khoản)
+• Gửi ảnh cho bot.
+• Bill không rõ mua gì: gõ thêm một câu ngay sau ảnh (vd: tiền nhựa in đợt 2).
+• Bot hỏi ghi sổ nào: trả lời 1 (HKD) hoặc 2 (ThinkUp). Nhiều ảnh cùng một sổ thì trả lời một lần, khác sổ thì gửi từng đợt.
+• Bot đọc bill khoảng 1 phút. Bill không thấy ngày thì bot lấy ngày gửi.
 
-2. KHÔNG CÓ BILL (mua lẻ, trả tiền mặt)
-- Gõ cho bot: keo dán 50k
-- Mua hôm khác thì thêm ngày: 20/12 keo dán 50k
-- Bot hỏi sổ: trả lời 1 hoặc 2. Muốn khỏi bị hỏi thì gõ sổ ở đầu: hkd keo dán 50k, hoặc tup keo dán 50k
+2) KHÔNG CÓ BILL (mua lẻ, trả tiền mặt)
+• Gõ: keo dán 50k
+• Mua hôm khác thì ghi ngày trước: 20/12 keo dán 50k
+• Muốn khỏi bị hỏi sổ: hkd keo dán 50k, hoặc tup keo dán 50k
+• Vừa gửi ảnh xong thì chờ 3 phút mới gõ khoản này, vì chữ gõ trong 3 phút đó được tính là chú thích của ảnh.
 
-3. BOT BÁO ĐÃ GHI
-Bot trả lời một dòng có số, ví dụ: #17, 257.200đ, và báo vào nhóm chi phí của sổ đó. Chưa thấy dòng này là chưa ghi. Chờ vài phút vẫn không thấy thì nhắn trong nhóm.
+3) BOT BÁO ĐÃ GHI
+Bot trả lời số mục (vd #17), món hàng, số tiền và link mở Sheet. Liếc lại số tiền giúp. Tin có chữ "Cần xem lại" thì mở link kiểm.
+Chưa thấy tin "Đã ghi" là chưa ghi. Chờ 10 phút vẫn không thấy thì nhắn trong nhóm.
 
-4. SAI THÌ SỬA (nhắn bot)
-sửa 17 60k
-xoá 17
-chuyển 17  (đổi sang sổ kia)
+4) SAI THÌ SỬA (nhắn riêng cho bot, thay 17 bằng số mục của mình)
+• sửa 17 60k (đổi số tiền)
+• xoá 17
+• chuyển 17 (sang sổ còn lại)
+Bill nhiều dòng thì không sửa tiền bằng tin nhắn được, nhắn trong nhóm để sửa trên Sheet.
 
 LƯU Ý
-- Một bill chỉ ghi vào một sổ.
-- Mua món lớn thì xin hoá đơn đứng đúng tên bên mua: HKD Toys Uncle VN hoặc công ty ThinkUp.
+• Một bill chỉ ghi vào một sổ.
+• Mua món lớn thì xin hoá đơn đứng đúng tên bên mua: HKD Toys Uncle VN hoặc công ty ThinkUp.
