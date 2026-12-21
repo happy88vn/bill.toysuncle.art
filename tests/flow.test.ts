@@ -274,3 +274,25 @@ test('khong luu duoc anh (host la hoac Drive loi) thi bao gui lai va bao chu', a
   assert.match(last(w.said('chat-tuyen')), /gửi lại/);
   assert.equal(w.said(OWNER).filter(t => /ảnh/.test(t)).length, 2);
 });
+
+test('(4) bill nhieu dong CHUA ghi cung tu choi sua tien', async () => {
+  const w = world();
+  await approve(w);
+  w.ai.lines = [
+    { NgayChi: '20/12/2026', DienGiai: 'A', SoTienGoc: '200000', TongThanhToan: '257200' },
+    { NgayChi: '20/12/2026', DienGiai: 'B', SoTienGoc: '95000', TongThanhToan: '257200' },
+  ];
+  await send(w, 'tuyen', { photo: PHOTO });
+  await send(w, 'tuyen', { text: 'sửa 3 60k' });
+  assert.match(last(w.said('chat-tuyen')), /trên Sheet/);
+  assert.equal(w.store.entries[2].amount, 257200);
+});
+
+test('hai anh y het den cung luc chi ghi mot lan', async () => {
+  const w = world();
+  await approve(w);
+  const a = await receive(update('tuyen', { photo: PHOTO, caption: 'tup' }), w.deps);
+  const b = await receive(update('tuyen', { photo: PHOTO, caption: 'tup' }), w.deps);
+  await Promise.all([a!(), b!()]);
+  assert.equal(w.chi(TU_ID).length, 3);
+});

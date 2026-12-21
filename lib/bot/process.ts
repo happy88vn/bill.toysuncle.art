@@ -190,15 +190,16 @@ async function readImage(d: Deps, e: Entry): Promise<boolean> {
     try {
       image = await downloadPhoto(d, e.photoUrl!);
       const sha = createHash('sha256').update(image.bytes).digest('hex');
+      await d.store.update(e.id, { imageSha: sha }); // ghi ngay de anh gui doi cung luc thay nhau
       const same = (await d.store.list({ imageSha: sha })).find(o => o.id < e.id && !DEAD.includes(o.status));
       if (same) {
-        await d.store.update(e.id, { status: 'DUP', imageSha: sha });
+        await d.store.update(e.id, { status: 'DUP' });
         await tell(d, e.chatId, `Ảnh này đã có ở #${same.id}, không ghi thêm.`);
         return false;
       }
       const ext = image.mime.split('/')[1] || 'jpg';
       const driveFileId = await uploadImage(d, image.bytes, image.mime, `BOT${e.id}.${ext}`, today);
-      await d.store.update(e.id, { imageSha: sha, driveFileId });
+      await d.store.update(e.id, { driveFileId });
     } catch (error: any) {
       const why = String(error?.message || error).slice(0, 150);
       await d.store.update(e.id, { status: 'ERROR' });

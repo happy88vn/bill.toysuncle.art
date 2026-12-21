@@ -142,3 +142,8 @@ test('S1a: lech tieu de hoac mat Tong cong thi dung', () => {
   h[17] = [];
   assert.throws(() => findS1aLayout(h), /Tổng cộng/);
 });
+
+test('doi soat: hai lan doc lech vai tram dong van la khong khop', () => {
+  const r = reconcile({ ...read(shopee, '257700'), caption: '', today: TODAY, rateSource: 'vietcombank' });
+  assert.match(r.reasons.join('; '), /hai lần đọc/);
+});
