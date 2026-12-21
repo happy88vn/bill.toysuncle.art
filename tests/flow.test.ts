@@ -34,7 +34,7 @@ test('anh -> hoi so ngay -> tra 2 -> ghi ThinkUp, khong mo quyen Drive, bao nhom
   assert.equal(row[1], 'T12/2026');
   assert.equal(row[4], 'Ổ cắm WIFI');
   assert.equal(row[5], 257200);
-  assert.equal(row[12], 'TUYỀN');
+  assert.equal(row[12], 'TUYEN');
   assert.equal(row[15], 'https://drive.google.com/file/d/file1/view');
   assert.equal(row[16], 'Chờ duyệt');
   assert.equal(row[17], 'BOT3');

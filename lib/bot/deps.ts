@@ -2,11 +2,11 @@
 import { getExchangeRates } from '@/lib/exchange-rate';
 import { getDriveUserToken, getGoogleAccessToken } from '@/lib/google-auth';
 import { prisma } from '@/lib/prisma';
-import type { Deps } from './external';
+import { Deps, openRouterReader } from './external';
 import { prismaStore } from './store';
 
 export function botDeps(): Deps {
-  return {
+  const deps: Deps = {
     // Next 14 co the cache fetch: doc Sheet phai luon lay so moi.
     fetch: (url, init) => fetch(url, { ...init, cache: 'no-store' }),
     store: prismaStore(prisma),
@@ -24,4 +24,7 @@ export function botDeps(): Deps {
     driveToken: getDriveUserToken,
     rates: getExchangeRates,
   };
+  // Mac dinh may nha doc anh (scripts/bot-may-nha.ts). Dat BOT_AI=openrouter de Vercel tu doc lai.
+  if (process.env.BOT_AI === 'openrouter') deps.reader = openRouterReader(deps);
+  return deps;
 }

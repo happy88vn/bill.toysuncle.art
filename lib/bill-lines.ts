@@ -56,6 +56,8 @@ Mỗi object trong mảng phải có chính xác các key sau:
 
 "TongThanhToan": (CHỈ cho hóa đơn VND) Tổng số tiền THỰC TRẢ cuối cùng của cả hóa đơn (dòng "Thành tiền"/"Tổng thanh toán"/"Tổng cộng"/"Số tiền thanh toán"). BẮT BUỘC điền kể cả bill chỉ 1 sản phẩm. Đây là số tiền dùng để tính chi phí thực — KHÔNG dùng giá listing/giá gạch ngang. Ghi số nguyên, GIỐNG NHAU cho mọi object trong bill. Nếu không tìm thấy → "".
 
+"NhanSoLuong": CHỈ cho hóa đơn VND. Nếu số ghi ở SoTienGoc là ĐƠN GIÁ của 1 món (vd Shopee: giá cạnh món kèm "x3"; bảng có cột "Đơn giá") → ghi số lượng mua cần nhân (vd "3"). Nếu SoTienGoc đã là thành tiền của cả dòng → "1". KHÔNG tự nhân vào SoTienGoc. Đây là số sau dấu "x" trên bill, không nhân thêm theo combo.
+
 "LoaiTien": Mã tiền tệ ISO 3 chữ cái: VND, USD, CNY, EUR, GBP, JPY, AUD, CAD, CHF, DKK, HKD, INR, KRW, KWD, MYR, NOK, RUB, SAR, SEK, SGD, THB. Mặc định "VND" nếu là tiền Việt (₫, đ, VNĐ). USD nếu có $. CNY nếu có ¥, 元, Tệ.
 
 "SoLuongHang": Số lượng của dòng sản phẩm này. LƯU Ý: Nếu tên dạng combo (Ví dụ: "Set 10 kẹp" x3) → tính 10*3=30. (Chỉ ghi số). Nếu không có → "".
@@ -148,6 +150,13 @@ function sanitizeVndInteger(val: any): string {
   return num.toString();
 }
 
+// Tien ca dong VND = so AI doc x NhanSoLuong (khi so do la don gia). Code nhan, AI khong tinh.
+function vndLineTotal(item: any): number {
+  const price = parseInt(sanitizeVndInteger(item?.SoTienGoc), 10) || 0;
+  const times = Number(item?.NhanSoLuong);
+  return Number.isInteger(times) && times > 1 ? price * times : price;
+}
+
 // ===== HELPER: Sanitize nullable numeric string =====
 function sanitizeNullableNumericStr(val: any): string | null {
   if (val === null || val === undefined || val === '' || val === '0' || val === 0) return null;
@@ -193,6 +202,12 @@ export function parseAiJson(buffer: string, finishReason: string): any {
     const e = cleanBuffer.lastIndexOf(']');
     if (s !== -1 && e > s) {
       try { return JSON.parse(cleanBuffer.slice(s, e + 1)); } catch { /* van loi */ }
+    }
+    // Mot object duy nhat bi chen loi giai thich phia truoc/sau (khong dung khi la mang).
+    const open = cleanBuffer.indexOf('{');
+    const close = cleanBuffer.lastIndexOf('}');
+    if (s === -1 && open !== -1 && close > open) {
+      try { return JSON.parse(cleanBuffer.slice(open, close + 1)); } catch { /* van loi */ }
     }
     console.error('JSON parse error:', parseErr?.message, '| finish:', finishReason, '| Raw:', cleanBuffer.substring(0, 300));
     const hint = finishReason === 'length' ? ' (AI bị cắt do hết token — thử lại)' : '';
@@ -251,7 +266,7 @@ export function prepareBill(lineItems: any[], rates: Record<string, number>) {
   if (firstLoaiTien === 'VND') {
     const paidTotal = parseInt(sanitizeVndInteger(lineItems[0]?.TongThanhToan || '0'), 10) || 0;
     paid = paidTotal;
-    const listed: number[] = lineItems.map((li: any) => parseInt(sanitizeVndInteger(li?.SoTienGoc), 10) || 0);
+    const listed: number[] = lineItems.map(vndLineTotal);
     const subtotal = listed.reduce((a, b) => a + b, 0);
     if (paidTotal > 0 && subtotal > 0) {
       const ratio = paidTotal / subtotal;
@@ -298,7 +313,7 @@ export function prepareBill(lineItems: any[], rates: Record<string, number>) {
     const loaiTien = sanitizeNullableStr(item?.LoaiTien) || 'VND';
     // YC1: For VND, treat dots/commas as thousands separators → integer
     const soTienGocRaw = loaiTien === 'VND'
-      ? sanitizeVndInteger(item?.SoTienGoc)
+      ? vndLineTotal(item).toString()
       : sanitizeNumericStr(item?.SoTienGoc);
     const soTienGocNum = parseFloat(soTienGocRaw) || 0;
     const soLuongHangRaw = sanitizeNullableNumericStr(item?.SoLuongHang);

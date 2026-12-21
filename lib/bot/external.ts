@@ -3,7 +3,16 @@ import { SYSTEM_PROMPT, parseAiJson } from '../bill-lines';
 import type { SecondRead } from './check';
 import type { Store } from './store';
 
+export interface Picture { bytes: Buffer; mime: string }
+
+/** Ai doc anh. Vercel khong co: anh cho may nha doc bang goi Claude. */
+export interface Reader {
+  lines: (image: Picture, note: string) => Promise<any[]>;
+  total: (image: Picture) => Promise<SecondRead>;
+}
+
 export interface Deps {
+  reader?: Reader;
   fetch: typeof fetch;
   store: Store;
   now: () => Date;
@@ -122,22 +131,28 @@ async function askAi(d: Deps, model: string, system: string, text: string, image
   return parseAiJson(content, choice?.finish_reason || '');
 }
 
-export async function readLines(d: Deps, image: { bytes: Buffer; mime: string }, note: string): Promise<any[]> {
-  const text = note
-    ? `Ghi chú từ người dùng: "${note}"\n\nHãy phân tích hình ảnh kết hợp với ghi chú trên để trích xuất dữ liệu tài chính. Trả về JSON Array.`
-    : 'Hãy phân tích hình ảnh này để trích xuất dữ liệu tài chính. Trả về JSON Array.';
-  const out = await askAi(d, d.aiModel, SYSTEM_PROMPT, text, image);
-  return Array.isArray(out) ? out : [out];
+export const linesText = (note: string) => (note
+  ? `Ghi chú từ người dùng: "${note}"\n\nHãy phân tích hình ảnh kết hợp với ghi chú trên để trích xuất dữ liệu tài chính. Trả về JSON Array.`
+  : 'Hãy phân tích hình ảnh này để trích xuất dữ liệu tài chính. Trả về JSON Array.');
+export const asLines = (out: any): any[] => (Array.isArray(out) ? out : [out]);
+export const asTotal = (out: any): SecondRead => (Array.isArray(out) ? out[0] : out) || {};
+
+export async function readLines(d: Deps, image: Picture, note: string): Promise<any[]> {
+  return asLines(await askAi(d, d.aiModel, SYSTEM_PROMPT, linesText(note), image));
 }
 
-const CHECK_PROMPT = `Đọc ảnh hoá đơn/biên lai/chuyển khoản. Chỉ trả về MỘT object JSON thô:
+export const CHECK_PROMPT = `Đọc ảnh hoá đơn/biên lai/chuyển khoản. Chỉ trả về MỘT object JSON thô:
 {"TongThanhToan": "số tiền thực trả cuối cùng của cả hoá đơn (VND ghi số nguyên, không dấu chấm)", "LoaiTien": "mã ISO 3 chữ", "NoiBan": "tên cửa hàng/người nhận", "Ngay": "DD/MM/YYYY", "SoHoaDon": ""}
 Không thấy thì để "". TUYỆT ĐỐI KHÔNG bịa.`;
 
-export async function readTotal(d: Deps, image: { bytes: Buffer; mime: string }): Promise<SecondRead> {
-  const out = await askAi(d, d.aiCheckModel, CHECK_PROMPT, 'Trả về object JSON.', image);
-  return (Array.isArray(out) ? out[0] : out) || {};
+export async function readTotal(d: Deps, image: Picture): Promise<SecondRead> {
+  return asTotal(await askAi(d, d.aiCheckModel, CHECK_PROMPT, 'Trả về object JSON.', image));
 }
+
+export const openRouterReader = (d: Deps): Reader => ({
+  lines: (image, note) => readLines(d, image, note),
+  total: image => readTotal(d, image),
+});
 
 // ===== Google Sheets =====
 async function sheets(d: Deps, path: string, method = 'GET', body?: unknown): Promise<any> {

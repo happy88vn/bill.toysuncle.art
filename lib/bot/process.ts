@@ -2,18 +2,22 @@
 import { createHash, randomUUID } from 'crypto';
 import { mapLineItems } from '../bill-lines';
 import { reconcile } from './check';
-import { Deps, downloadPhoto, driveImage, readLines, readTotal, sendMessage, uploadImage } from './external';
+import { Deps, downloadPhoto, driveImage, sendMessage, uploadImage } from './external';
 import { appendNote, billItems, deleteRows, editAmount, moveRows, writeExpense, writeRevenue } from './ledger';
 import { Book, dayNumber, formatVnd, parseCommand, parseMoney, parseText, reportLine, stripPrefix, vnToday } from './parse';
 import { yearRevenue } from './s1a';
 import type { Entry, NewEntry } from './store';
 
 const STALE_MS = 3 * 60 * 1000;
+const HOME_LATE_MS = 10 * 60 * 1000;
 const DEFAULT_GROUP_TU = 'zgr-3361dfde128cfbd2a29d';
 const PENDING = ['NEW', 'PROMPTED', 'ASK', 'WAITING'];
 const OPEN = [...PENDING, 'WRITING'];
 const BILL = ['IMAGE', 'SPEND'];
 const DEAD = ['VOID', 'DUP', 'ERROR', 'GUEST'];
+/** Anh da luu Drive nhung chua ai doc. */
+export const waitingForReader = (e: Entry) =>
+  e.kind === 'IMAGE' && !!e.driveFileId && !e.raw && ['NEW', 'PROMPTED'].includes(e.status);
 const HELP = 'Mình chưa hiểu. Gửi ảnh bill, hoặc gõ khoản chi kèm số tiền (vd: keo dán 50k). Sửa: sửa 17 60k, xoá 17, chuyển 17.';
 
 // Khoa ca luc tim dong va cap nhat DB. Han 3 phut dai hon maxDuration 60s.
@@ -78,7 +82,9 @@ export async function receive(payload: any, d: Deps): Promise<(() => Promise<voi
   if (m.chat.chat_type === 'GROUP') {
     const group = text.match(/nhóm\s+(hkd|thinkup)\s*$/i);
     return async () => {
-      if (owner && group) {
+      if (group && !owner) await tell(d, chatId, 'Chỉ chủ đăng ký được nhóm.');
+      else if (!group && owner) await tell(d, chatId, 'Muốn bot báo vào nhóm này thì gõ kèm: nhóm hkd (hoặc nhóm thinkup).');
+      else if (group) {
         const book = group[1].toLowerCase() === 'hkd' ? 'HKD' : 'TU';
         await d.store.setConfig(`bot.group.${book}`, chatId);
         await tell(d, chatId, `Đã đăng ký nhóm này để báo sổ ${book === 'HKD' ? 'HKD' : 'ThinkUp'}.`);
@@ -87,7 +93,7 @@ export async function receive(payload: any, d: Deps): Promise<(() => Promise<voi
     };
   }
 
-  const user = owner ? null : await userOf(d, senderId);
+  const user = await userOf(d, senderId);
   const approved = owner || !!user?.ok;
   const base = {
     zaloMsgId: `${chatId}:${m.message_id}`, chatId, senderId, status: 'NEW', content: text,
@@ -139,10 +145,21 @@ async function ask(d: Deps, e: Entry): Promise<boolean> {
 /** Lam lai muc ket qua 3 phut (goi khi co tin moi va tu cron hang ngay). */
 export async function sweep(d: Deps): Promise<void> {
   const cutoff = d.now().getTime() - STALE_MS;
-  const stuck = (await d.store.list({ status: OPEN }))
+  const open = await d.store.list({ status: OPEN });
+  if (!d.reader) await warnLate(d, open.filter(waitingForReader));
+  const stuck = open
+    .filter(e => d.reader || !waitingForReader(e)) // anh cho may nha: khong chiem luot quet
     .filter(e => (e.status !== 'WAITING' || e.book) && e.updatedAt.getTime() <= cutoff)
     .slice(0, 3); // moi luot chi co 60 giay
   for (const e of stuck) await processEntry(d, e.id);
+}
+
+async function warnLate(d: Deps, list: Entry[]): Promise<void> {
+  for (const e of list) {
+    if (d.now().getTime() - e.createdAt.getTime() < HOME_LATE_MS || await d.store.getConfig(`bot.cho.${e.id}`)) continue;
+    await d.store.setConfig(`bot.cho.${e.id}`, '1');
+    await tell(d, d.ownerId, `Máy nhà chưa đọc ảnh #${e.id} của ${e.senderName} (chờ hơn 10 phút). Kiểm xem máy có đang bật không.`);
+  }
 }
 
 async function giveUp(d: Deps, e: Entry, why: string): Promise<void> {
@@ -213,6 +230,7 @@ async function advance(d: Deps, e: Entry): Promise<void> {
 
 /** Tai, luu va doc anh. false = muc da dung (trung hoac khong luu duoc anh). */
 async function readImage(d: Deps, e: Entry): Promise<boolean> {
+  if (!d.reader && e.driveFileId) return false;
   const today = vnToday(e.createdAt);
   let image: { bytes: Buffer; mime: string };
   if (e.driveFileId) image = await driveImage(d, e.driveFileId);
@@ -240,7 +258,8 @@ async function readImage(d: Deps, e: Entry): Promise<boolean> {
       return false;
     }
   }
-  const [lines, second, rates] = await Promise.all([readLines(d, image, e.content), readTotal(d, image), d.rates()]);
+  if (!d.reader) return false; // may nha se doc
+  const [lines, second, rates] = await Promise.all([d.reader.lines(image, e.content), d.reader.total(image), d.rates()]);
   const fresh = (await d.store.get(e.id))!; // chu giai thich co the vua den
   const mapped = mapLineItems(lines, rates.rates);
   const r = reconcile({ lines: mapped, second, caption: fresh.content, today, rateSource: rates.source });

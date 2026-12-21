@@ -1,4 +1,5 @@
 // Ban gia dung cau truc that: Zalo Bot API, Google Sheets v4, Drive v3, OpenRouter, CDN anh zdn.vn.
+import { openRouterReader } from '../lib/bot/external';
 import type { Deps } from '../lib/bot/external';
 import type { Entry, Store } from '../lib/bot/store';
 import { SHEET_HEADER } from '../lib/sheet-row';
@@ -207,6 +208,7 @@ export function world() {
     sheetsToken: async () => 's', driveToken: async () => 'd',
     rates: async () => ({ rates: { VND: 1, CNY: 3500 }, source: 'vietcombank' }),
   };
+  deps.reader = openRouterReader(deps);
   return {
     deps, store, sheets, sent, uploads, calls, ai, fail, locales,
     later: (minutes: number) => { clock = new Date(clock.getTime() + minutes * 60000); },

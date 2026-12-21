@@ -43,10 +43,13 @@ async function ensureHkdTab(d: Deps): Promise<void> {
 
 export const billItems = (e: Entry): any[] => (e.raw ? JSON.parse(e.raw).items ?? [] : []);
 
+// Cot 'Nguoi chi' trong Sheet ghi in hoa khong dau (HAI, HA, NGHI).
+const sheetName = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'D').toUpperCase();
+
 function expenseRows(e: Entry): string[][] {
   const items = billItems(e);
   const common = {
-    nguoiChi: e.senderName.toUpperCase(),
+    nguoiChi: sheetName(e.senderName),
     linkChungTu: e.driveFileId ? `https://drive.google.com/file/d/${e.driveFileId}/view` : '',
     trangThai: e.reason ? `Cần xem lại: ${e.reason}` : 'Chờ duyệt',
   };
