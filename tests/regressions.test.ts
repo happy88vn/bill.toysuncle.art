@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { receive, sweep } from '../lib/bot/process';
 import { appendValues, putValues } from '../lib/bot/external';
-import { parseMoney } from '../lib/bot/parse';
+import { parseMoney, vnToday } from '../lib/bot/parse';
 import { reconcile } from '../lib/bot/check';
 import { mapLineItems } from '../lib/bill-lines';
 import { SHEET_TAB } from '../lib/sheet-row';
@@ -151,11 +151,23 @@ test('7. Không biến tiền âm thành dương', () => {
 test('7. Đối soát ngày mọi dòng và lần đọc độc lập', () => {
   const w = world();
   for (const [other, second] of [['19/12/2026', '20/12/2026'], ['20/12/2026', '19/12/2026'],
-    ['20/12/2026', '31/02/2026'], ['20/12/2026', ''], ['25/12/2026', '20/12/2026']]) {
+    ['25/12/2026', '20/12/2026']]) {
     const lines = mapLineItems([...w.ai.lines, { NgayChi: other, SoTienGoc: '0' }], {});
     const r = reconcile({ lines, second: { ...w.ai.second, Ngay: second }, caption: '', today: '21/12/2026', rateSource: 'vcb' });
     assert.match(r.reasons.join(' '), /ngày/i);
   }
+});
+
+test('7b. Không thấy ngày thì lấy ngày gửi, không bắt xem lại', async () => {
+  const w = world();
+  w.ai.lines.forEach((l: any) => { l.NgayChi = ''; l.NgayNhanHang = ''; l.PhanBo = ''; l.ChungTuMuaHang = ''; });
+  w.ai.second.Ngay = '';
+  const sent = vnToday(w.deps.now());
+  await (await queue(w, { photo, caption: 'tup' }))!();
+  const row = rows(w)[0];
+  assert.equal(row[0], sent);
+  assert.equal(row[1], `T${sent.slice(3)}`);
+  assert.equal(row[16], 'Chờ duyệt');
 });
 
 test('9. Bổ sung giải thích sau ghi theo mã, không đè ô sửa tay, không nhân đôi khi thử lại', async () => {

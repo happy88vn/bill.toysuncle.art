@@ -1,5 +1,5 @@
 // Chot tien cua bill bang code. Truot chot nao thi co ly do -> "Can xem lai".
-import { MappedBill, shopeeDate } from '../bill-lines';
+import { MappedBill } from '../bill-lines';
 import { dayNumber, parseMoney } from './parse';
 
 /** Ket qua lan doc thu hai (doc lap, chi lay tong va thong tin bill). */
@@ -38,13 +38,11 @@ export function reconcile(input: {
     if (note.kind === 'ok' && Math.abs(note.amount - amount) > 1000) reasons.push('số tiền trong chữ kèm không khớp bill');
   }
 
-  const date = lines.items.find(i => i.ngayChi)?.ngayChi || '';
-  // Don Shopee khong in ngay: lan doc 2 de trong thi theo ngay da chot o cac dong.
-  const hasCode = [second.SoHoaDon, ...lines.items.map(i => i.chungTuChi)].some(c => shopeeDate(c));
-  const secondDay = String(second.Ngay ?? '').trim() || (hasCode ? date : '');
-  const days = [...lines.items.map(i => i.ngayChi), secondDay].map(v => dayNumber(String(v ?? '').trim()));
-  const valid = days.filter((day): day is number => day !== null);
-  if (!date || valid.length !== days.length) reasons.push('không đọc được ngày');
+  const read = [...lines.items.map(i => i.ngayChi), second.Ngay]
+    .map(v => String(v ?? '').trim()).filter(v => dayNumber(v) !== null);
+  // Khong doc duoc ngay thi lay ngay gui bill (chu chot 21/12), khong bat "Can xem lai".
+  const date = read[0] || today;
+  const valid = read.map(v => dayNumber(v)!);
   if (new Set(valid).size > 1) reasons.push('ngày giữa các dòng hoặc hai lần đọc không khớp');
   const now = dayNumber(today)!;
   if (valid.some(day => day > now)) reasons.push('ngày ở tương lai');

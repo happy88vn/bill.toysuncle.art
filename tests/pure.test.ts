@@ -93,7 +93,7 @@ test('doi soat: moi chot truot deu co ly do', () => {
   assert.match(run(shopee, '257200', {}, 'tiền ổ cắm 200k'), /chữ kèm/);
   assert.match(run([{ ...shopee[0], NgayChi: '01/09/2026' }], '257200'), /60 ngày/);
   assert.match(run([{ ...shopee[0], NgayChi: '25/12/2026' }], '257200'), /tương lai/);
-  assert.match(run([{ ...shopee[0], NgayChi: '' }], '257200'), /không đọc được ngày/);
+  assert.doesNotMatch(run([{ ...shopee[0], NgayChi: '' }], '257200'), /ngày/);
   assert.match(run([{ ...shopee[0], LoaiTien: 'CNY', SoTienGoc: '44', TongThanhToan: '' }], '44', { LoaiTien: 'CNY' }), /ngoại tệ/);
   // ti le ngoai 0,2-2: web lang le dung gia niem yet, bot phai bao
   assert.match(run([{ ...shopee[0], SoTienGoc: '2000000' }], '257200'), /tỉ lệ/);

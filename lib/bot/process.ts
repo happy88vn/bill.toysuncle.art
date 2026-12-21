@@ -263,6 +263,11 @@ async function readImage(d: Deps, e: Entry): Promise<boolean> {
   const fresh = (await d.store.get(e.id))!; // chu giai thich co the vua den
   const mapped = mapLineItems(lines, rates.rates);
   const r = reconcile({ lines: mapped, second, caption: fresh.content, today, rateSource: rates.source });
+  for (const item of mapped.items) {
+    if (dayNumber(item.ngayChi || '') !== null) continue;
+    item.ngayChi = r.date;
+    item.phanBo = `T${r.date.slice(3)}`;
+  }
   await d.store.update(e.id, {
     amount: r.amount, date: r.date, seller: r.seller, reason: r.reasons.join('; ') || null,
     raw: JSON.stringify({ items: mapped.items, second }),
